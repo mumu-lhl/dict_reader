@@ -7,9 +7,9 @@ import 'package:test/test.dart';
 // not present (it is not part of this repository, so upstream CI skips
 // this test). When present, it compares a scanned reader against a
 // `.cidx`-imported reader on the same file, and records timings.
-const oxfordPaths = [
-  '/home/hatch/workspace/dict_test/牛津高阶英汉双解词典（第9版）- 带高清版图片/牛津高阶英汉双解词典（第9版）.mdx',
-  '/home/hatch/.local/share/ciyue/dictionaries/牛津高阶英汉双解词典（第9版）.mdx',
+final oxfordPaths = <String>[
+  if (Platform.environment['CIYUE_OXFORD_MDX']?.isNotEmpty ?? false)
+    Platform.environment['CIYUE_OXFORD_MDX']!,
 ];
 
 void main() {
