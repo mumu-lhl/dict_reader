@@ -1448,7 +1448,16 @@ class DictReader implements DictionaryReader {
     final recordBlockInfoList = await _readRecordBlockInfoFromHandle(f);
     final totalDecompressedSize = recordBlockInfoList.fold<int>(
         0, (total, blockInfo) => total + blockInfo.$2);
-    var offset = 0;
+    // Block start offsets are precomputed into a list rather than tracked in a
+    // scalar: a scalar that stays live across the `await`/`yield` of this
+    // async generator gets its sign bit corrupted on at least one Android
+    // x86_64 AOT build once the value exceeds 2^30 (the decompressed stream
+    // here is ~2.1 GB). Reading the same values back from a List<int> is
+    // correct, so the list is the single source of truth.
+    final blockStarts = List<int>.filled(recordBlockInfoList.length + 1, 0);
+    for (var i = 0; i < recordBlockInfoList.length; i++) {
+      blockStarts[i + 1] = blockStarts[i] + recordBlockInfoList[i].$2;
+    }
     var keyIndex = 0;
     var recordBlockOffset = _recordBlockOffset + _numberWidth * 4;
     recordBlockOffset += recordBlockInfoList.length * _numberWidth * 2;
@@ -1459,7 +1468,7 @@ class DictReader implements DictionaryReader {
         blockIndex++) {
       final (compressedSize, _) = recordBlockInfoList[blockIndex];
       final recordBlock = _decodeBlock(await f.read(compressedSize));
-      final blockStart = offset;
+      final blockStart = blockStarts[blockIndex];
       final blockEnd = blockStart + recordBlock.length;
 
       if (pendingRecord != null) {
@@ -1505,6 +1514,12 @@ class DictReader implements DictionaryReader {
         final startOffset = recordStart - blockStart;
         final endOffset =
             recordEnd < blockEnd ? recordEnd - blockStart : recordBlock.length;
+        if (startOffset < 0 || startOffset > recordBlock.length) {
+          throw StateError(
+            "Record offset $recordStart is outside record block $blockIndex "
+            "($blockStart..$blockEnd)",
+          );
+        }
         final segments = <(int, int, int, int)>[
           (recordBlockOffset, startOffset, endOffset, compressedSize),
         ];
@@ -1525,7 +1540,6 @@ class DictReader implements DictionaryReader {
         yield recordProcessor(keyText, originalData, segments);
       }
 
-      offset = blockEnd;
       recordBlockOffset += compressedSize;
     }
 
